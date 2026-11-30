@@ -1,0 +1,169 @@
+LOGGING BY AUDIENCE: VIDEO UPLOAD FAILED DUE TO INSUFFICIENT PERMISSIONS
+========================================================================
+
+Scenario: A large backend system parses YouTube video metadata as videos are
+published and stores the fields in an analytics database. A video fails to
+upload because the uploader has insufficient permissions.
+
+Each audience needs different detail, and some details have to stay hidden
+from some of them.
+
+
+------------------------------------------------------------------------
+1. DEVELOPERS OF THE SYSTEM
+------------------------------------------------------------------------
+
+Developers need to know WHAT failed, WHERE, and WHY, so they can tell a real
+permissions denial from a bug in the permission check.
+
+Log level: WARN. A user lacking permission is expected behavior, not a system
+fault. Escalate to ERROR only if the permission check itself failed, for
+example because the auth service timed out.
+
+What to log:
+  - request_id / trace_id: links this entry to the upstream ingest event and
+    downstream DB writes
+  - video_id and channel_id
+  - uploader_id (an internal ID, not an email)
+  - required_permission vs granted_permissions
+  - policy_version or the rule that denied the request
+  - authz_latency_ms: to spot slow or flaky permission lookups
+  - pipeline_stage (e.g., "metadata_parse", "db_write")
+  - service_version / commit_sha, host, region
+  - Whether the denial was cached or fresh, and the retry count
+
+Example:
+
+    logger.Warn("video upload rejected: insufficient permissions",
+        slog.String("request_id", "req_8f3a2c91"),
+        slog.String("video_id", "vid_Xk29Lm"),
+        slog.String("channel_id", "ch_55102"),
+        slog.String("uploader_id", "usr_100482"),
+        slog.String("required_permission", "channel.upload"),
+        slog.Any("granted_permissions", []string{"channel.view", "channel.comment"}),
+        slog.String("policy_version", "v14"),
+        slog.String("pipeline_stage", "pre_ingest_authz"),
+        slog.Int("authz_latency_ms", 42),
+        slog.Bool("authz_cache_hit", false),
+        slog.String("service_version", "ingest-svc@3.7.1"),
+    )
+
+Leave out: OAuth tokens, session cookies, raw request bodies, and the
+uploader's email or IP. Developers don't need them, and they turn your logs
+into a liability.
+
+
+------------------------------------------------------------------------
+2. SECURITY ENGINEERS
+------------------------------------------------------------------------
+
+Security engineers care about WHO tried to do WHAT, from WHERE, and whether
+it's part of a pattern, such as credential stuffing, a compromised account,
+or privilege escalation attempts. This is usually written to a separate audit
+or security event stream with longer retention and tamper resistance.
+
+What to log:
+  - event_type (e.g., "authz.denied"): a stable, queryable category for
+    SIEM rules
+  - actor_id, actor_type (user, service account, API key) and auth_method
+    (OAuth, API key, session)
+  - credential_id / api_key_id: which key was used, never the key itself
+  - target_resource (the channel or video they tried to write to)
+  - resource_owner_id: shows whether they targeted someone else's channel
+  - source_ip, user_agent, geo_country, asn
+  - session_age, plus whether MFA was satisfied
+  - recent_denials_count, e.g., "7th denial in 10 minutes"
+  - Recent permission changes on the account, e.g., "role revoked 2 hours ago"
+  - outcome: "denied" and a precise timestamp in UTC
+
+Example:
+
+    {
+      "time": "2026-11-30T14:22:07.481Z",
+      "event_type": "authz.denied",
+      "severity": "medium",
+      "actor_id": "usr_100482",
+      "actor_type": "user",
+      "auth_method": "oauth",
+      "credential_id": "oauth_client_7731",
+      "action": "channel.upload",
+      "target_resource": "ch_55102",
+      "resource_owner_id": "usr_900017",
+      "actor_is_owner": false,
+      "source_ip": "203.0.113.45",
+      "geo_country": "RO",
+      "user_agent": "python-requests/2.31",
+      "mfa_satisfied": false,
+      "recent_denials_10m": 7,
+      "role_changed_at": "2026-11-30T12:01:00Z",
+      "outcome": "denied"
+    }
+
+Several fields in that example are strong signals on their own.
+actor_is_owner: false + user_agent: python-requests + 7 denials in 10 minutes
++ a role revoked 2 hours ago looks like a scripted attempt by a removed
+collaborator. A security engineer would want an alert on that pattern.
+
+Leave out: passwords, tokens, and full API keys (log a fingerprint or ID
+instead). The IP is personal data under GDPR, so it should go to an
+access-controlled store with defined retention.
+
+
+------------------------------------------------------------------------
+3. THE END USER (THE ERROR MESSAGE THEY SEE)
+------------------------------------------------------------------------
+
+The user needs to know WHAT happened, WHY in plain language, and WHAT THEY
+CAN DO NEXT. They should not get internal details that would help an
+attacker.
+
+Good:
+
+    You don't have permission to upload to this channel.
+    Only channel owners and managers can publish videos to "Romel's Cooking
+    Show." Ask the channel owner to give you Manager access, or switch to an
+    account that has it.
+    Reference ID: req_8f3a2c91
+
+Why it works:
+  - It names the problem clearly and doesn't blame the user.
+  - It gives an actionable next step: ask for access or switch accounts.
+  - It includes a reference ID so support can find the developer log in
+    seconds.
+  - It says nothing about policy versions, internal service names, or which
+    permissions DO exist.
+
+Bad examples:
+  - "Error 403"
+      Doesn't help the user at all.
+  - "Upload failed. Please try again later."
+      Misleading, because retrying won't fix a permissions problem.
+  - "AuthzError: usr_100482 lacks channel.upload (policy v14,
+     granted=[channel.view]) at ingest-svc/authz.go:212"
+      Leaks internals, IDs and the code structure.
+  - "This channel belongs to usr_900017"
+      Reveals information about another user.
+
+A subtle case: if the user isn't supposed to know the channel exists at all
+(a private channel, for instance), it's often safer to return a generic
+"Channel not found" than "permission denied." Otherwise the error itself
+tells an attacker which resources exist.
+
+
+------------------------------------------------------------------------
+SUMMARY
+------------------------------------------------------------------------
+
+                 | Developers           | Security engineers     | End user
+-----------------+----------------------+------------------------+----------------------
+Goal             | Debug and fix        | Detect threats, audit  | Understand, recover
+Key fields       | request_id, stage,   | actor, IP, auth method,| Plain-language reason,
+                 | permissions, latency,| target owner, denial   | next step,
+                 | version              | frequency              | reference ID
+Sink             | App logs (e.g., JSON | Audit log / SIEM,      | UI or API response
+                 | to Loki or Datadog)  | long retention         |
+Never include    | Secrets, PII         | Raw credentials        | Internals, other
+                 |                      |                        | users' data
+
+The request_id ties all three together. The user quotes it to support,
+support finds the developer log, and security can link it to the audit event.
