@@ -71,7 +71,9 @@ func run(ctx context.Context, cancel context.CancelFunc, httpPort int, dataDir s
 type closeFunc func() error
 
 func initializeLogger(logFile string) (*slog.Logger, closeFunc, error) {
-	var infoHandler, debugHandler *slog.TextHandler
+	var infoHandler *slog.JSONHandler
+	var debugHandler *slog.TextHandler
+
 	closeF := func() error { return nil }
 
 	if logFile != "" {
@@ -93,11 +95,11 @@ func initializeLogger(logFile string) (*slog.Logger, closeFunc, error) {
 			return nil
 		}
 
-		infoHandler = slog.NewTextHandler(multiWriter, &slog.HandlerOptions{
+		infoHandler = slog.NewJSONHandler(multiWriter, &slog.HandlerOptions{
 			Level: slog.LevelInfo,
 		})
 	} else {
-		infoHandler = slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{
+		infoHandler = slog.NewJSONHandler(os.Stderr, &slog.HandlerOptions{
 			Level: slog.LevelInfo,
 		})
 	}
