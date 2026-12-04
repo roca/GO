@@ -5,7 +5,6 @@ import (
 	"log/slog"
 	"net/http"
 
-	"github.com/pkg/errors"
 	pkgerr "github.com/pkg/errors"
 	"golang.org/x/crypto/bcrypt"
 )
@@ -24,10 +23,6 @@ var allowedUsers = map[string]string{
 
 func (s *server) authMiddleware(next http.Handler) http.Handler {
 
-	type stackTracer interface {
-		StackTrace() errors.StackTrace
-	}
-
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		username, password, ok := r.BasicAuth()
 		if !ok {
@@ -41,20 +36,11 @@ func (s *server) authMiddleware(next http.Handler) http.Handler {
 		}
 		ok, err := s.validatePassword(password, stored)
 		if err != nil {
-			if st, ok := err.(stackTracer); ok {
-				s.logger.Error(
-					"error validating password",
-					slog.String("user", username),
-					slog.Any("stacktrace", st.StackTrace()),
-				)
-			} else {
-				s.logger.Error(
-					"error validating password",
-					slog.String("user", username),
-					slog.Any("error", err),
-				)
-			}
-
+			s.logger.Error(
+				"error validating password",
+				slog.String("user", username),
+				slog.Any("error", err),
+			)
 			http.Error(w, "Internal Server Error", http.StatusInternalServerError)
 			return
 		}
