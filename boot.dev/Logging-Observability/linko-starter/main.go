@@ -96,16 +96,19 @@ func initializeLogger(logFile string) (*slog.Logger, closeFunc, error) {
 		}
 
 		infoHandler = slog.NewJSONHandler(multiWriter, &slog.HandlerOptions{
-			Level: slog.LevelInfo,
+			Level:       slog.LevelInfo,
+			ReplaceAttr: replaceAttr,
 		})
 	} else {
 		infoHandler = slog.NewJSONHandler(os.Stderr, &slog.HandlerOptions{
-			Level: slog.LevelInfo,
+			Level:       slog.LevelInfo,
+			ReplaceAttr: replaceAttr,
 		})
 	}
 
 	debugHandler = slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{
-		Level: slog.LevelDebug,
+		Level:       slog.LevelDebug,
+		ReplaceAttr: replaceAttr,
 	})
 
 	logger := slog.New(slog.NewMultiHandler(
@@ -114,4 +117,15 @@ func initializeLogger(logFile string) (*slog.Logger, closeFunc, error) {
 	))
 
 	return logger, closeF, nil
+}
+
+func replaceAttr(groups []string, a slog.Attr) slog.Attr {
+	if a.Key == "error" {
+		err, ok := a.Value.Any().(error)
+		if !ok {
+			return a
+		}
+		return slog.String("error", fmt.Sprintf("%+v", err))
+	}
+	return a
 }
