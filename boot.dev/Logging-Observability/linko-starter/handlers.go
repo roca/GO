@@ -96,7 +96,7 @@ func (s *server) handlerRedirect(w http.ResponseWriter, r *http.Request) {
 func (s *server) handlerListURLs(w http.ResponseWriter, r *http.Request) {
 	codes, err := s.store.List(r.Context())
 	if err != nil {
-		s.logger.Error(fmt.Sprintf("failed to list URLs: %v\n", err))
+		s.logger.Error("failed to list URLs", slog.GroupAttrs("error", slog.String("path", err.Error())))
 		http.Error(w, "failed to list URLs", http.StatusInternalServerError)
 		return
 	}
