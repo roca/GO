@@ -1,0 +1,6 @@
+You're a backend engineer debugging a production issue. Users are reporting intermittent 500 errors on your URL shortener API. You pull up the logs and see this:
+
+{"level":"ERROR","msg":"failed to read file","error":"permission denied"}
+
+What contextual information is missing from this log that would help you debug the issue?
+List at least 3 pieces of context that would be nice to see, and explain why each one would be useful.
