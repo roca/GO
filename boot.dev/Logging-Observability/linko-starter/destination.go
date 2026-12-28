@@ -29,19 +29,15 @@ func requestLogger(logger *slog.Logger) func(http.Handler) http.Handler {
 			spyReader := &spyReadCloser{ReadCloser: r.Body}
 			next.ServeHTTP(spyWriter, r)
 
-			var attrs []slog.Attr
-
-			attrs = append(attrs, slog.Attr{Key: "method", Value: slog.StringValue(r.Method)})
-			attrs = append(attrs, slog.Attr{Key: "path", Value: slog.StringValue(r.URL.Path)})
-			attrs = append(attrs, slog.Attr{Key: "client_ip", Value: slog.StringValue(r.RemoteAddr)})
-			attrs = append(attrs, slog.Attr{Key: "duration", Value: slog.DurationValue(time.Since(start))})
-			attrs = append(attrs, slog.Attr{Key: "request_body_bytes", Value: slog.IntValue(spyReader.bytesRead)})
-			attrs = append(attrs, slog.Attr{Key: "response_status", Value: slog.IntValue(spyWriter.statusCode)})
-			attrs = append(attrs, slog.Attr{Key: "response_body_bytes", Value: slog.IntValue(spyWriter.bytesWritten)})
-
 			logger.Info(
-				"",
-				slog.GroupAttrs("Served request", attrs...),
+				"Served request",
+				slog.String("method", r.Method),
+				slog.String("path", r.URL.Path),
+				slog.String("client_ip", r.RemoteAddr),
+				slog.Duration("duration", time.Since(start)),
+				slog.Int("request_body_bytes", spyReader.bytesRead),
+				slog.Int("response_status", spyWriter.statusCode),
+				slog.Int("response_body_bytes", spyWriter.bytesWritten),
 			)
 		})
 	}

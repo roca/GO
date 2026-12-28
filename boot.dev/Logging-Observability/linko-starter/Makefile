@@ -10,9 +10,7 @@ build:
 		-o linko
 
 run:
-	go run \
-		-ldflags "-X boot.dev/linko/internal/build.GitSHA=$(GITSHA) -X boot.dev/linko/internal/build.BuildTime=$(BUILDTIME)" \
-		.
+	./linko
 
 clean:
 	rm -f linko
